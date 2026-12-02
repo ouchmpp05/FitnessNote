@@ -116,6 +116,23 @@ def create_exercise(body: ExerciseInput, user: CurrentUser):
     return {"exercise_id": exercise_id, "name": body.name, "visibility": "PUBLIC" if public else "PRIVATE"}
 
 
+@app.put("/exercises/{exercise_id}/deactivate", status_code=204, tags=["운동 종목"])
+def deactivate_exercise(exercise_id: int, user: CurrentUser):
+    with database() as cursor:
+        cursor.execute("SELECT visibility,owner_user_id FROM exercises WHERE exercise_id=%s FOR UPDATE",
+                       (exercise_id,))
+        exercise = cursor.fetchone()
+        if not exercise:
+            raise HTTPException(404, "운동을 찾을 수 없습니다.")
+        if exercise["visibility"] == "PRIVATE":
+            if user["role"] != "USER" or exercise["owner_user_id"] != user["user_id"]:
+                raise HTTPException(404, "운동을 찾을 수 없습니다.")
+        elif user["role"] != "ADMIN":
+            raise HTTPException(403, "공용 운동은 관리자만 사용 중지할 수 있습니다.")
+        cursor.execute("UPDATE exercises SET is_active=0 WHERE exercise_id=%s", (exercise_id,))
+    return Response(status_code=204)
+
+
 @app.get("/workouts/calendar", tags=["운동 일지"])
 def calendar(user: CurrentUser, start: date, end: date):
     require_user(user)

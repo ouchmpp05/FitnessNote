@@ -422,3 +422,5 @@ th small { font-size: 9px; }
   .admin-answer-form { padding: 19px; }
   .admin-content .toast { bottom: 20px; }
 }
+
+.library-deactivate { display: block; margin-top: 12px; font-size: 11px; }

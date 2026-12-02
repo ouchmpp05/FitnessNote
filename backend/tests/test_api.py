@@ -115,3 +115,56 @@ def test_other_users_private_exercise_not_accessible(monkeypatch):
                                SaveExercise(sets=[{"weight_kg": 50, "reps": 10}]))
     assert exc.value.status_code == 404
     assert not any("INSERT INTO workout_exercises" in sql for sql in cursor.statements)
+
+
+@pytest.mark.parametrize(('role', 'exercise', 'status'), [
+    ('USER', {'visibility': 'PRIVATE', 'owner_user_id': 1}, 204),
+    ('ADMIN', {'visibility': 'PUBLIC', 'owner_user_id': None}, 204),
+    ('USER', {'visibility': 'PUBLIC', 'owner_user_id': None}, 403),
+    ('USER', {'visibility': 'PRIVATE', 'owner_user_id': 999}, 404),
+    ('ADMIN', {'visibility': 'PRIVATE', 'owner_user_id': 1}, 404),
+    ('USER', None, 404),
+])
+def test_deactivate_exercise_permissions(monkeypatch, role, exercise, status):
+    from app import main
+    cursor = FakeCursor([exercise])
+
+    @contextmanager
+    def fake_database():
+        yield cursor
+
+    monkeypatch.setattr(main, 'database', fake_database)
+    app.dependency_overrides[current_user] = lambda: {'user_id': 1, 'role': role}
+    with TestClient(app) as client:
+        result = client.put('/exercises/7/deactivate')
+    assert result.status_code == status
+    assert any('UPDATE exercises SET is_active=0' in sql for sql in cursor.statements) == (status == 204)
+    assert not any('DELETE' in sql for sql in cursor.statements)
+
+
+def test_deactivate_requires_login():
+    with TestClient(app) as client:
+        assert client.put('/exercises/7/deactivate').status_code == 401
+
+
+@pytest.mark.parametrize('existing', [None, {'workout_exercise_id': 3}])
+def test_inactive_exercise_only_allows_existing_record_updates(monkeypatch, existing):
+    cursor = FakeCursor([{'workout_id': 1}, None, existing,
+                         {'visibility': 'PUBLIC', 'owner_user_id': None, 'is_active': 0}])
+    cursor.executemany = lambda sql, params: cursor.statements.append(sql)
+
+    @contextmanager
+    def fake_database():
+        yield cursor
+
+    monkeypatch.setattr(workouts, 'database', fake_database)
+    body = SaveExercise(sets=[{'weight_kg': 50, 'reps': 10}])
+    if existing:
+        result = workouts.save_exercise(1, date(2026, 11, 11), 7, body)
+        assert result['workout_exercise_id'] == 3
+        assert result['set_count'] == 1
+    else:
+        with pytest.raises(HTTPException) as exc:
+            workouts.save_exercise(1, date(2026, 11, 11), 7, body)
+        assert exc.value.status_code == 409
+    assert not any('INSERT INTO workout_exercises' in sql for sql in cursor.statements)

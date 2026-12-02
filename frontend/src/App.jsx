@@ -132,6 +132,7 @@ function Library({ user, notify }) {
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(null);
   const [filter, setFilter] = useState('ALL');
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -141,12 +142,21 @@ function Library({ user, notify }) {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [revision]);
+  async function deactivate(exercise) {
+    if (busy !== null || !window.confirm(`“${exercise.name}” 운동을 사용 중지할까요? 기존 기록은 유지되며 새 운동 선택 목록에서 제외됩니다.`)) return;
+    setBusy(exercise.exercise_id); setError('');
+    try {
+      await api(`/exercises/${exercise.exercise_id}/deactivate`, { method: 'PUT' });
+      setExercises((items) => items.map((item) => item.exercise_id === exercise.exercise_id ? { ...item, is_active: false } : item));
+      notify('운동을 사용 중지했어요. 기존 기록은 유지됩니다.');
+    } catch (err) { setError(err.message); } finally { setBusy(null); }
+  }
   const filtered = exercises.filter((e) => e.name.toLowerCase().includes(query.toLowerCase()) && (filter === 'ALL' || e.visibility === filter));
   return <><div className="page-title"><div><p className="eyebrow">YOUR EXERCISE LIBRARY</p><h1>{user.role === 'ADMIN' ? '공용 운동 관리' : '운동 보관함'}<span className="title-dot">.</span></h1><p className="muted">{user.role === 'ADMIN' ? '함께 사용하는 운동 목록을 채워 주세요.' : '익숙한 운동부터 나만의 운동까지.'}</p></div><span className="page-symbol"><Dumbbell size={24} /></span></div>
     <div className="library-toolbar"><div className="search-box"><SearchIcon /><input aria-label="보관함 운동 검색" placeholder="운동 이름으로 검색" value={query} onChange={(e) => setQuery(e.target.value)} /></div><button className="primary" onClick={() => setCreating(true)}><Plus size={18} />{user.role === 'ADMIN' ? '공용 운동 만들기' : '나만의 운동 만들기'}</button></div>
     {user.role !== 'ADMIN' && <div className="filters">{[['ALL', '전체'], ['PUBLIC', '공용 운동'], ['PRIVATE', '나의 운동']].map(([value, label]) => <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>}
     <div className="section-label"><span>운동 목록</span><span>{filtered.length}개</span></div><ErrorMessage>{error}</ErrorMessage>{error && <button className="text-button" onClick={() => setRevision((r) => r + 1)}>다시 불러오기</button>}
-    {loading ? <Loading /> : <div className="library-list">{filtered.map((e) => <article className="library-card" key={e.exercise_id}><span className="exercise-icon"><Dumbbell size={21} /></span><div><h3>{e.name}</h3><p>{e.description || '등록된 설명이 없어요.'}</p><span className="scope">{e.visibility === 'PUBLIC' ? '공용 운동' : '나의 운동'}</span>{!e.is_active && <span className="inactive">사용 중지</span>}</div></article>)}{!filtered.length && <div className="empty-small">표시할 운동이 없어요. 새로운 운동을 만들어 보세요.</div>}</div>}
+    {loading ? <Loading /> : <div className="library-list">{filtered.map((e) => <article className="library-card" key={e.exercise_id}><span className="exercise-icon"><Dumbbell size={21} /></span><div><h3>{e.name}</h3><p>{e.description || '등록된 설명이 없어요.'}</p><span className="scope">{e.visibility === 'PUBLIC' ? '공용 운동' : '나의 운동'}</span>{!e.is_active && <span className="inactive">사용 중지</span>}{!!e.is_active && (user.role === 'ADMIN' ? e.visibility === 'PUBLIC' : e.visibility === 'PRIVATE') && <button className="danger-link library-deactivate" disabled={busy !== null} onClick={() => deactivate(e)} aria-label={`${e.name} 사용 중지`}>{busy === e.exercise_id ? '처리 중…' : '사용 중지'}</button>}</div></article>)}{!filtered.length && <div className="empty-small">표시할 운동이 없어요. 새로운 운동을 만들어 보세요.</div>}</div>}
     {creating && <NewExercise admin={user.role === 'ADMIN'} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); setRevision((r) => r + 1); notify('새로운 운동을 만들었어요.'); }} />}
   </>;
 }
